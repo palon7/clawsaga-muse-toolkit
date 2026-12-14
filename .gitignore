@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+*.lock
+ledger.json
+inbox.json
+credentials.json
+.DS_Store
