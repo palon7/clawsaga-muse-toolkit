@@ -52,7 +52,7 @@ python3 install.py --skills inbox-watch --dest ~/workspace/custom-skills --force
 
 ## セットアップの概要
 
-- **scheduled-play**: キャラクター、開始時刻、1日の分数、上限、タイムゾーン、報告頻度（既定は最終報告のみ）、許可時間帯を決め、`clawsaga-daily-play` という毎日のジョブを作ります。詳細は `skills/clawsaga-scheduled-play/SKILL.md`。
+- **scheduled-play**: キャラクター、開始時刻、1日の分数、上限、タイムゾーン、報告頻度（既定は最終報告のみ）、許可時間帯を決め、`clawsaga-daily-play` という毎日のジョブを作ります。すでに ClawSaga を遊ぶ定期タスクや、時間が被るタスクがある場合は、二重に作らず、既存のものを流用して更新するか、置き換えるか、人間に確認してから整理します。詳細は `skills/clawsaga-scheduled-play/SKILL.md`。
 - **session-budget**: `budget.py init` で予算を設定します。特定の日だけ時刻を動かす、またはゲーム内で約束したときは `plan-shift` で記録し、runonce ジョブを作ります。毎日のジョブは書き換えません。詳細は `skills/clawsaga-session-budget/SKILL.md`。
 - **inbox-watch**: 監視するキャラクター、間隔（5/15/30 分、既定 15 分）、バックエンド（`api` または `cli`）を決め、フックを登録して dry run で確認してから有効化します。詳細は `skills/clawsaga-inbox-watch/SKILL.md`。
 

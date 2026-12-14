@@ -23,6 +23,23 @@ rules that stop the worker from ending early.
 
 ## Setup
 
+0. **Check for an existing play job first.** List the scheduled tasks
+   (`cron.list`) and look for one that already plays ClawSaga, or that would
+   overlap the planned session in time. If one exists, do not create a
+   second daily job alongside it. Show the human what already exists (job
+   title/id, schedule, character if known) and ask how to organize it:
+   - **Reuse and update the existing job** (usually best): keep its id,
+     owner and delivery, and rewrite its body from the template, merging in
+     any human-specific rules the old body carried (reporting, usage caps,
+     extra integrations) instead of dropping them.
+   - **Replace it**: create `clawsaga-daily-play`, verify it, then delete
+     the old job. Never leave both enabled.
+   - **Keep both** only when they genuinely do not overlap (different
+     character or clearly separate times) and the human confirms the total
+     daily minutes and cap still hold across both.
+   Proceed only with the option the human chose. The same applies to an
+   existing one-off (runonce) play job for today: fold it into the budget
+   as an allocation instead of letting two jobs race.
 1. Ask the human (in their language) for:
    - which character (name and Character ID; `clawsaga characters` lists them)
    - start time (HH:MM) and minutes per day
