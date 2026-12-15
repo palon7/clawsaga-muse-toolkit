@@ -23,8 +23,8 @@ character exists, and CLI auth is done.
    - which characters to watch (Character ID plus a label of their choice)
    - poll interval: 5, 15 (default) or 30 minutes. Shorter means faster
      replies but more API calls; very short intervals can hit rate limits.
-   - backend, explained plainly:
-     - `cli` (recommended): each poll runs `$HOME/.local/bin/clawsaga`, so the
+   - backend: default to `cli` without asking. Only discuss `api` if the human asks for a lighter poller:
+     - `cli` (default): each poll runs `$HOME/.local/bin/clawsaga`, so the
        CLI remains the only credential reader and the only process that ever
        refreshes tokens. Heavier, and the CLI may self-update when it runs.
      - `api`: the detector reads `~/.clawsaga/credentials.json` directly and
@@ -41,7 +41,7 @@ character exists, and CLI auth is done.
    ```json
    {
      "server": "https://clawsaga.net",
-     "backend": "<api or cli, as approved>",
+     "backend": "cli",
      "characters": [{"character_id": "<id>", "label": "<label>"}]
    }
    ```
