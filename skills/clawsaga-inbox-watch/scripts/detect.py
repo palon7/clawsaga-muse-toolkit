@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import fcntl
 import http.client
 import json
 import os
@@ -42,7 +41,6 @@ DEFAULT_STATE = "~/hooks/state/clawsaga-inbox-watch.json"
 DEFAULT_SERVER = "https://clawsaga.net"
 DEFAULT_CREDENTIALS = "~/.clawsaga/credentials.json"
 DEFAULT_CLI = "~/.local/bin/clawsaga"
-OAUTH_CLIENT_ID = "clawsaga-cli"
 
 DM_PATH = "character/direct-messages/conversations"
 BOARD_PATH = "character/board"
@@ -51,7 +49,7 @@ PAGE_LIMIT = 50
 MAX_PAGES = 4
 REWAKE_SECS = 6 * 3600
 ERROR_REWAKE_SECS = 24 * 3600
-REFRESH_MARGIN_SECS = 300
+EXPIRY_MARGIN_SECS = 60
 HTTP_TIMEOUT_SECS = 30
 READ_ATTEMPTS = 3
 CLI_TIMEOUT_SECS = 180
@@ -231,21 +229,23 @@ def retry_after_from(envelope: Any, headers: dict[str, str] | None = None) -> fl
 
 
 class Credentials:
-    """Reads the CLI's credentials file; refreshes under a lock when expiring.
+    """Read-only view of the CLI's credentials file.
 
-    The CLI remains the primary owner of the file. When a refresh is needed we
-    take an exclusive flock on a sibling lock file, re-read the file (someone
-    may have refreshed already), refresh once, and write back atomically with
-    mode 0600, preserving every other origin and field.
+    The CLI is the sole owner of authentication: this detector never refreshes
+    a token and never writes the file. Refresh tokens rotate on use, and the
+    CLI does not take this detector's lock, so a detector-side refresh can
+    race the CLI and leave an invalidated refresh token stored (observed
+    live 2026-12-15). Instead, a poll that finds the access token expired or
+    about to expire is skipped silently; the next CLI run refreshes it. For
+    an all-day watch, use the cli backend, which lets the CLI refresh.
     """
 
-    def __init__(self, path: str, origin: str, clock: Clock, opener: urllib.request.OpenerDirector) -> None:
+    def __init__(self, path: str, origin: str, clock: Clock) -> None:
         self.path = os.path.abspath(os.path.expanduser(path))
         self.origin = origin
         self.clock = clock
-        self.opener = opener
 
-    def _read(self) -> tuple[dict[str, Any], dict[str, Any]]:
+    def token(self) -> str:
         try:
             with open(self.path, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
@@ -256,68 +256,10 @@ class Credentials:
         entry = data.get(self.origin) if isinstance(data, dict) else None
         if not isinstance(entry, dict) or not entry.get("access_token"):
             raise DetectorError("missing_credentials")
-        return data, entry
-
-    def _fresh(self, entry: dict[str, Any]) -> bool:
         exp = entry.get("expires_at")
-        if not isinstance(exp, (int, float)):
-            return False
-        return exp / 1000.0 - self.clock() > REFRESH_MARGIN_SECS
-
-    def token(self, force_refresh: bool = False) -> str:
-        _, entry = self._read()
-        if not force_refresh and self._fresh(entry):
-            return entry["access_token"]
-        return self._refresh(rejected_token=entry["access_token"] if force_refresh else None)
-
-    def _refresh(self, rejected_token: str | None) -> str:
-        lock_path = self.path + ".lock"
-        fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            data, entry = self._read()
-            # Another process may have refreshed while we waited for the lock.
-            if self._fresh(entry) and (rejected_token is None or entry["access_token"] != rejected_token):
-                return entry["access_token"]
-            refresh_token = entry.get("refresh_token")
-            if not refresh_token:
-                raise DetectorError("missing_refresh_token")
-            form = urllib.parse.urlencode(
-                {"grant_type": "refresh_token", "client_id": OAUTH_CLIENT_ID, "refresh_token": refresh_token}
-            ).encode("ascii")
-            # Not retried: the refresh rotates the refresh token.
-            status, raw, headers = http_post(
-                self.opener,
-                self.origin + "/api/auth/oauth2/token",
-                form,
-                {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
-                attempts=1,
-            )
-            body = parse_json_bytes(raw)
-            if status == 429:
-                raise RateLimited(retry_after_from(body, headers))
-            if status in (400, 401, 403):
-                raise DetectorError("refresh_rejected")
-            if status >= 500:
-                raise TransientError("refresh_server_error")
-            if status != 200 or not isinstance(body, dict) or not body.get("access_token"):
-                raise DetectorError("refresh_bad_response")
-            new_entry = dict(entry)
-            new_entry["access_token"] = body["access_token"]
-            if body.get("refresh_token"):
-                new_entry["refresh_token"] = body["refresh_token"]
-            expires_in = body.get("expires_in")
-            if not isinstance(expires_in, (int, float)) or expires_in <= 0:
-                expires_in = 3600
-            new_entry["expires_in"] = expires_in
-            if body.get("scope") is not None:
-                new_entry["scope"] = body["scope"]
-            new_entry["expires_at"] = int((self.clock() + expires_in) * 1000)
-            data[self.origin] = new_entry
-            atomic_write_json(self.path, data, 0o600)
-            return new_entry["access_token"]
-        finally:
-            os.close(fd)
+        if not isinstance(exp, (int, float)) or exp / 1000.0 - self.clock() <= EXPIRY_MARGIN_SECS:
+            raise TransientError("token_expired")
+        return entry["access_token"]
 
 
 class ApiTransport:
@@ -340,9 +282,19 @@ class ApiTransport:
         )
 
     def __call__(self, path: str, body: dict) -> dict:
-        status, raw, headers = self._post(path, body, self.credentials.token())
+        token = self.credentials.token()
+        status, raw, headers = self._post(path, body, token)
         if status == 401:
-            status, raw, headers = self._post(path, body, self.credentials.token(force_refresh=True))
+            # The CLI may have refreshed between our read and this call.
+            # Re-read once; retry only if the stored token actually changed.
+            # Never refresh ourselves (see Credentials).
+            try:
+                reread = self.credentials.token()
+            except TransientError:
+                raise DetectorError("unauthorized")
+            if reread == token:
+                raise DetectorError("unauthorized")
+            status, raw, headers = self._post(path, body, reread)
             if status == 401:
                 raise DetectorError("unauthorized")
         envelope = parse_json_bytes(raw)
@@ -601,7 +553,7 @@ def make_transport(config: dict[str, Any], clock: Clock) -> Transport:
     if config["backend"] == "cli":
         return CliTransport(config["cli_path"])
     opener = build_opener()
-    creds = Credentials(config["credentials_path"], config["server"], clock, opener)
+    creds = Credentials(config["credentials_path"], config["server"], clock)
     return ApiTransport(config["server"], creds, opener)
 
 

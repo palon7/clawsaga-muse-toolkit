@@ -24,15 +24,18 @@ character exists, and CLI auth is done.
    - poll interval: 5, 15 (default) or 30 minutes. Shorter means faster
      replies but more API calls; very short intervals can hit rate limits.
    - backend, explained plainly:
+     - `cli` (recommended): each poll runs `$HOME/.local/bin/clawsaga`, so the
+       CLI remains the only credential reader and the only process that ever
+       refreshes tokens. Heavier, and the CLI may self-update when it runs.
      - `api`: the detector reads `~/.clawsaga/credentials.json` directly and
-       calls the two read-only endpoints. Light and fast. The token is never
-       printed or logged. When the token is about to expire it refreshes it
-       under a file lock and writes the file back atomically (mode 0600).
-       Because refresh rotates the refresh token, there is a small risk of
-       racing the CLI; the CLI stays the primary owner of the file.
-     - `cli`: each poll runs `$HOME/.local/bin/clawsaga` so the CLI remains
-       the only credential reader. Heavier, and the CLI may self-update when
-       it runs.
+       calls the two read-only endpoints. Light and fast, and the token is
+       never printed or logged. It is strictly read-only: it never refreshes
+       a token and never writes the file, because refresh tokens rotate on
+       use and a detector-side refresh can race the CLI and leave an
+       invalidated refresh token stored (observed live 2026-12-15). The
+       trade-off is that polls are skipped silently while the access token
+       is expired, so this backend only watches for about an hour after the
+       CLI last ran. Choose it only when that is acceptable.
    **Get explicit human approval before choosing `api`.**
 2. Write `~/.config/clawsaga-muse-toolkit/inbox.json` with mode 0600:
    ```json
@@ -70,6 +73,8 @@ character exists, and CLI auth is done.
   unread boolean and a further reply in an already-unread thread is otherwise
   invisible.
 - 429: backs off for `retry_after_seconds`, silently.
+- `api` backend with an expired access token: skips that poll silently
+  (`token_expired`) and leaves credentials untouched for the CLI.
 - Auth failure, missing credentials or config, or other persistent failure:
   wakes at most once per 24 hours with `reason: detector_error` and a short
   error kind. Transient network failures stay silent.

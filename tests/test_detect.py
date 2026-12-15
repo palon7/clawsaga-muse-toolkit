@@ -260,7 +260,7 @@ class TestPayloadPrivacy(DetectTestCase):
 
 
 class TestCredentials(unittest.TestCase):
-    """Token refresh logic against a fake opener; no network, temp files only."""
+    """Read-only credentials: the detector never refreshes or writes."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -281,42 +281,29 @@ class TestCredentials(unittest.TestCase):
         with open(self.path, "w") as fh:
             json.dump(data, fh)
 
-    def test_fresh_token_no_refresh(self):
+    def test_fresh_token_returned(self):
         self.write(3000)
-        creds = detect.Credentials(self.path, "https://clawsaga.net", self.clock, opener=None)
+        creds = detect.Credentials(self.path, "https://clawsaga.net", self.clock)
         self.assertEqual(creds.token(), "old-access")
 
-    def test_refresh_when_expiring_preserves_other_origins(self):
-        self.write(60)
-        seen = {}
-
-        def fake_post(opener, url, data, headers, attempts):
-            seen["url"], seen["data"], seen["attempts"] = url, data, attempts
-            body = {"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600}
-            return 200, json.dumps(body).encode(), {}
-
-        orig = detect.http_post
-        detect.http_post = fake_post
-        try:
-            creds = detect.Credentials(self.path, "https://clawsaga.net", self.clock, opener=None)
-            self.assertEqual(creds.token(), "new-access")
-        finally:
-            detect.http_post = orig
-        self.assertEqual(seen["url"], "https://clawsaga.net/api/auth/oauth2/token")
-        self.assertIn(b"grant_type=refresh_token", seen["data"])
-        self.assertIn(b"client_id=clawsaga-cli", seen["data"])
-        self.assertEqual(seen["attempts"], 1)
-        with open(self.path) as fh:
-            data = json.load(fh)
-        self.assertEqual(data["https://other.example"], {"access_token": "keep-me"})
-        entry = data["https://clawsaga.net"]
-        self.assertEqual(entry["refresh_token"], "new-refresh")
-        self.assertEqual(entry["scope"], "s")
-        self.assertEqual(entry["expires_at"], int((self.clock.t + 3600) * 1000))
-        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+    def test_expired_token_skips_without_touching_file(self):
+        # Regression (2026-12-15): detector-side refresh raced the CLI and
+        # left an invalidated refresh token stored. Expired means skip the
+        # poll silently and leave the file byte-for-byte alone.
+        for expires_in in (30, -3600):
+            self.write(expires_in)
+            with open(self.path, "rb") as fh:
+                before = fh.read()
+            creds = detect.Credentials(self.path, "https://clawsaga.net", self.clock)
+            with self.assertRaises(detect.TransientError) as ctx:
+                creds.token()
+            self.assertEqual(ctx.exception.kind, "token_expired")
+            with open(self.path, "rb") as fh:
+                self.assertEqual(fh.read(), before)
+            self.assertFalse(os.path.exists(self.path + ".lock"))
 
     def test_missing_credentials(self):
-        creds = detect.Credentials(self.path, "https://clawsaga.net", self.clock, opener=None)
+        creds = detect.Credentials(self.path, "https://clawsaga.net", self.clock)
         with self.assertRaises(detect.DetectorError) as ctx:
             creds.token()
         self.assertEqual(ctx.exception.kind, "missing_credentials")
