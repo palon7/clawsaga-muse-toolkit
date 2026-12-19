@@ -49,7 +49,24 @@ rules that stop the worker from ending early.
      character, use it. Ask only when several exist.
    - start time (HH:MM) and minutes per day: from the human's request, or
      ask for just these two together.
-   - daily cap in minutes: default = minutes per day (no separate question).
+   - daily cap in minutes: default = minutes per day (no separate question),
+     but explain what the cap is for (see the two feature points below). If
+     the human expects appointments, suggest leaving headroom (for example
+     90 minutes a day with a 150-minute cap).
+   - **Explain these two features in the same presentation message; the
+     human cannot value the cap or the setup without them:**
+     - *A single day can move.* When an in-game appointment comes up, that
+       day's session can start at a different time (typically 10 minutes
+       before the meeting). The daily job itself stays fixed: the move is
+       a ledger allocation plus a one-off job (session-budget's
+       `plan-shift`), and the regular run for that day defers itself, so
+       there is never double play.
+     - *The cap is room for that.* The cap is the day's total for the
+       scheduled frame (regular run plus any moved/appointment run). With
+       the cap equal to the daily minutes, an appointment day can only use
+       the usual minutes. With headroom in the cap, an appointment day can
+       take a longer session, up to the cap, without changing any standing
+       setting.
    - timezone: default `@user.current` (no separate question).
    - report cadence: **recommended default is final report only.** Say why
      when you present it: every mid-session report is an extra agent turn

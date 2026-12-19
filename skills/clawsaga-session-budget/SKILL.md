@@ -28,6 +28,12 @@ not play**, whatever the reason. The ledger lives at
   allocation exists later today, the claim is rejected with
   `deferred_to_allocation`, and the daily run ends without playing. So there
   is no schedule rewriting and no double play.
+- The cap (`--cap-minutes`) is the day's total for the scheduled frame
+  (daily plus shifted/appointment sessions; `extra` play is outside it).
+  Setting the cap above the daily minutes is what lets an appointment day
+  take a longer session than usual, up to the cap, without changing any
+  standing setting. With cap = daily minutes, a moved day is limited to
+  the usual minutes.
 - Cost note: a deferred daily run still costs one short agent turn.
 - Claims outside an allocation's window (`start - grace` to
   `start + minutes`) are rejected by the code (`outside_window`). Do not try to
