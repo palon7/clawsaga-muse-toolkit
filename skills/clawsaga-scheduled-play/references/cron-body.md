@@ -6,7 +6,7 @@ cron-body.md: 毎日のプレイジョブ（clawsaga-daily-play）の body テ�
   {{CHARACTER_ID}}     キャラクター ID
   {{MINUTES}}          1日のプレイ時間（分）
   {{TIMEZONE}}         タイムゾーン
-  {{REPORT_CADENCE}}   報告の頻度（既定: 最終報告のみ）
+  {{REPORT_CADENCE}}   報告の頻度（推奨の既定: 最終報告のみ。途中報告はその都度エージェントのターンとメッセージが増え、使用量を多く消費するため。人間が途中報告を希望した場合はその頻度にする）
   {{HUMAN_LANGUAGE}}   報告に使う言語
 -->
 

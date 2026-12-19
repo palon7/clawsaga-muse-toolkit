@@ -19,10 +19,15 @@ character exists, and CLI auth is done.
 
 ## Setup
 
-1. Ask the human (in their language):
-   - which characters to watch (Character ID plus a label of their choice)
-   - poll interval: 5, 15 (default) or 30 minutes. Shorter means faster
-     replies but more API calls; very short intervals can hit rate limits.
+1. Present the settings together in one message (in the human's language)
+   and ask for a single confirmation, not item-by-item questions:
+   - characters to watch: run `clawsaga characters` yourself. If there is
+     exactly one character, watch it and use its name as the label. Ask
+     only when several exist (the human picks which, and may give labels).
+   - poll interval: default 15 minutes. Mention 5 or 30 as options in the
+     same message; shorter means faster replies but more API calls, and
+     very short intervals can hit rate limits. No answer needed if the
+     default is fine.
 2. Write `~/.config/clawsaga-muse-toolkit/inbox.json` with mode 0600:
    ```json
    {

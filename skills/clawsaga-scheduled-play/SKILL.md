@@ -40,13 +40,26 @@ rules that stop the worker from ending early.
    Proceed only with the option the human chose. The same applies to an
    existing one-off (runonce) play job for today: fold it into the budget
    as an allocation instead of letting two jobs race.
-1. Ask the human (in their language) for:
-   - which character (name and Character ID; `clawsaga characters` lists them)
-   - start time (HH:MM) and minutes per day
-   - daily cap in minutes (>= minutes per day; default equal)
-   - timezone (IANA, or use `@user.current`)
-   - report cadence (default: final report only)
-   - allowed play window, if any (same-day only, e.g. 18:00-23:00)
+1. **Do not interview the human item by item.** Most settings have sensible
+   defaults; present them together in one message (in the human's language)
+   and ask for a single confirmation or corrections. Only the start time
+   and minutes per day genuinely need the human's choice; if they already
+   named them in their request, do not ask again.
+   - character: run `clawsaga characters` yourself. If there is exactly one
+     character, use it. Ask only when several exist.
+   - start time (HH:MM) and minutes per day: from the human's request, or
+     ask for just these two together.
+   - daily cap in minutes: default = minutes per day (no separate question).
+   - timezone: default `@user.current` (no separate question).
+   - report cadence: **recommended default is final report only.** Say why
+     when you present it: every mid-session report is an extra agent turn
+     and message, so reporting only at the end consumes the least usage.
+     More frequent reporting (for example on each wake) costs more usage
+     per session. It is a recommendation, not a rule: if the human prefers
+     progress reports during play, use the cadence they choose.
+   - allowed play window: default none. Mention it only as an optional
+     extra ("a same-day window such as 18:00-23:00 can be set if you
+     want"), not as a question that needs an answer.
 2. Initialize the budget (if session-budget is installed):
    ```
    python3 $HOME/workspace/custom-skills/clawsaga-session-budget/scripts/budget.py init \
