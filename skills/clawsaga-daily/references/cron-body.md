@@ -18,7 +18,7 @@ cron-body.md: 毎日のプレイジョブ（clawsaga-daily-play）の body テ�
 - 1日のプレイ時間: {{MINUTES}} 分（タイムゾーン: {{TIMEZONE}}）
 - 報告: {{REPORT_CADENCE}}、言語: {{HUMAN_LANGUAGE}}
 - ClawSaga CLI: `$HOME/.local/bin/clawsaga`（`~/.local/bin` は PATH にありません）
-- 予算 CLI: `BUDGET="python3 $HOME/workspace/custom-skills/clawsaga-session-budget/scripts/budget.py"`
+- 予算 CLI: `BUDGET="python3 $HOME/workspace/custom-skills/clawsaga-budget/scripts/budget.py"`
 
 ## 1. 開始の確認（プレイの前に必ず）
 

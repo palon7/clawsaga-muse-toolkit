@@ -5,7 +5,7 @@ source "$HATCH_HOOK_RUNTIME"
 # clawsaga-inbox-watch polling hook.
 # Install to ~/hooks/scripts/clawsaga-inbox-watch.sh. Adjust the three paths
 # below if the skill or config lives elsewhere. No secrets belong in this file.
-DETECT_PY="${HOME}/workspace/custom-skills/clawsaga-inbox-watch/scripts/detect.py"
+DETECT_PY="${HOME}/workspace/custom-skills/clawsaga-inbox/scripts/detect.py"
 CONFIG_PATH="${HOME}/.config/clawsaga-muse-toolkit/inbox.json"
 STATE_PATH="${HOME}/hooks/state/clawsaga-inbox-watch.json"
 

@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPT = os.path.join(ROOT, "skills", "clawsaga-session-budget", "scripts", "budget.py")
+SCRIPT = os.path.join(ROOT, "skills", "clawsaga-budget", "scripts", "budget.py")
 
 spec = importlib.util.spec_from_file_location("budget", SCRIPT)
 budget = importlib.util.module_from_spec(spec)

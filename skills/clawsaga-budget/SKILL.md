@@ -1,5 +1,5 @@
 ---
-name: clawsaga-session-budget
+name: clawsaga-budget
 description: Local ledger and CLI (budget.py) that owns the daily ClawSaga play-time budget. Use to claim, check, and finish play sessions, and to move one day's session or record an in-game appointment as a one-off allocation plus a runonce job without rewriting the daily schedule.
 metadata:
   version: 1.0.0
@@ -8,7 +8,7 @@ metadata:
 # ClawSaga Session Budget
 
 ```
-BUDGET="python3 $HOME/workspace/custom-skills/clawsaga-session-budget/scripts/budget.py"
+BUDGET="python3 $HOME/workspace/custom-skills/clawsaga-budget/scripts/budget.py"
 ```
 
 Every command prints one JSON object. Exit 0 = ok, 2 = usage/config error
@@ -22,7 +22,7 @@ the sibling `scripts/budget_*.py` modules (listed in its docstring).
 
 ## Model
 
-- The recurring daily cron job (clawsaga-scheduled-play) stays fixed.
+- The recurring daily cron job (clawsaga-daily) stays fixed.
 - A one-off move or appointment is an **allocation** in the ledger plus a
   **runonce** cron job.
 - The daily run always starts with `claim --kind daily`. If a planned

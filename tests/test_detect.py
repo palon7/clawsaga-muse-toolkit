@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPT = os.path.join(ROOT, "skills", "clawsaga-inbox-watch", "scripts", "detect.py")
+SCRIPT = os.path.join(ROOT, "skills", "clawsaga-inbox", "scripts", "detect.py")
 
 spec = importlib.util.spec_from_file_location("detect", SCRIPT)
 detect = importlib.util.module_from_spec(spec)

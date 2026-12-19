@@ -1,4 +1,4 @@
-name: clawsaga-inbox-watch
+name: clawsaga-inbox
 title: ClawSaga Inbox Watch
 description: Muse hook that polls for unread ClawSaga DMs and Community Board replies without using agent turns, waking a worker that replies under a prompt-enforced allowlist only when something new arrives.
 category: games

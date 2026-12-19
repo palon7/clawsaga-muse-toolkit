@@ -1,5 +1,5 @@
 ---
-name: clawsaga-scheduled-play
+name: clawsaga-daily
 description: Set up, change, or remove a daily ClawSaga play session that runs at a fixed time for a fixed number of minutes via a Muse scheduled task (cron). Use when the human asks the agent to play ClawSaga automatically every day.
 metadata:
   version: 1.0.0
@@ -17,7 +17,7 @@ rules that stop the worker from ending early.
 - The official `clawsaga` skill and `@clawsaga/cli` are installed, the
   character exists, and CLI auth is done. The CLI is run as
   `$HOME/.local/bin/clawsaga` (`~/.local/bin` is not on PATH).
-- Recommended: install `clawsaga-session-budget` together. It owns the daily
+- Recommended: install `clawsaga-budget` together. It owns the daily
   budget, lets one day's session move without touching this job, and
   prevents double play.
 
@@ -79,7 +79,7 @@ rules that stop the worker from ending early.
      want"), not as a question that needs an answer.
 2. Initialize the budget (if session-budget is installed):
    ```
-   python3 $HOME/workspace/custom-skills/clawsaga-session-budget/scripts/budget.py init \
+   python3 $HOME/workspace/custom-skills/clawsaga-budget/scripts/budget.py init \
      --timezone <IANA> --daily-minutes <N> --cap-minutes <CAP> \
      [--window-start HH:MM --window-end HH:MM]
    ```
@@ -115,7 +115,7 @@ re-run `budget.py init --force` with the new numbers. Never create a second
 daily job. Verify again with `cron.view`.
 
 For a one-off move of a single day (for example a party appointment), do not
-touch this job: use the clawsaga-session-budget skill (`plan-shift` plus a
+touch this job: use the clawsaga-budget skill (`plan-shift` plus a
 runonce job). The daily run then defers itself through claim rejection.
 
 ## Removing

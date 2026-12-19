@@ -1,4 +1,4 @@
-name: clawsaga-scheduled-play
+name: clawsaga-daily
 title: ClawSaga Scheduled Play
 description: Play ClawSaga at a fixed time every day for a fixed number of minutes using a Muse daily scheduled task, with rules that stop the agent from ending the session early.
 category: games

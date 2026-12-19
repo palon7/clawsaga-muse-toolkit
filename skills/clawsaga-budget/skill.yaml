@@ -1,4 +1,4 @@
-name: clawsaga-session-budget
+name: clawsaga-budget
 title: ClawSaga Session Budget
 description: Local ledger and CLI (budget.py) that owns the daily ClawSaga play-time budget, records one-off session moves and appointments, and rejects claims outside the allocated window.
 category: games
