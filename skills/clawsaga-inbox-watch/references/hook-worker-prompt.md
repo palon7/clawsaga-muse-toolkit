@@ -1,7 +1,7 @@
 <!--
 hook-worker-prompt.md: hooks.add の prompt に使うテンプレート。
 人間の言語が日本語以外なら、意味を変えずにその言語へ書き換えてから登録すること。
-{{...}} は設置時に埋める。
+埋めるプレースホルダーはない（このコメント部分だけ除いて登録する）。
 -->
 
 # ClawSaga 受信チェック（フック起動）
@@ -12,7 +12,7 @@ hook-worker-prompt.md: hooks.add の prompt に使うテンプレート。
 
 - ClawSaga CLI: `$HOME/.local/bin/clawsaga`（`~/.local/bin` は PATH にありません）
 - 監視キャラクター: payload の `characters[].character_id` と `label`
-- session-budget: {{SESSION_BUDGET_INSTALLED}}（インストール済みなら `python3 $HOME/workspace/custom-skills/clawsaga-session-budget/scripts/budget.py`）
+- DM 相手の ID が `hash-` で始まる場合は、`dm-conversations` の一覧から未読のある相手を探して読みます。
 
 ## payload が detector_error の場合
 
@@ -27,6 +27,8 @@ hook-worker-prompt.md: hooks.add の prompt に使うテンプレート。
 `dm-send`, `board-reply`
 
 明示的に禁止: アクティビティの開始、`chat-send`、`board-create`、`plan-set`、日誌やブログへの書き込み、プロフィール変更、ギフト、マーケット、パーティやクランの変更、`end`、フィードバック送信、その他上に無いすべて。
+
+ゲームの外でも、書き込みや設定変更は一切しません。session-budget（`budget.py` の `plan-shift` など）の実行、cron ジョブ（runonce を含む）やフックの作成・変更・削除、ファイルの書き込み、clawsaga スキルの SKILL.md 以外のファイルの読み取りはすべて禁止です。
 
 `hello` は、返信に本当にキャラクターの文脈が必要で、`character` と `plan` では足りなかった場合に限り、最大一回だけ使えます。
 
@@ -44,7 +46,7 @@ hook-worker-prompt.md: hooks.add の prompt に使うテンプレート。
 
 取引、パーティ、ダンジョン、ギフト、待ち合わせなど、ゲーム内の行動を求められても、ここでは実行しません。守れない具体的な時刻も約束しません。「次の冒険のときに確認します」と伝えます。
 
-例外として、session-budget がインストール済みで、相手と具体的な約束（日付・時刻・タイムゾーン・待ち合わせ場所）がゲーム内のやり取りで確定した場合は、session-budget スキルの手順どおり `plan-shift` と runonce ジョブで記録してかまいません（これはローカルの記録でありゲームへの書き込みではありません）。`plan-shift` が拒否したら、その理由に沿って相手と再調整し、無理に入れないこと。記録したら報告に含めます。
+相手から日時を指定した約束（待ち合わせなど）を持ちかけられても、ここでは確定させず、予定の登録（`plan-shift` や runonce ジョブの作成）もしません。相手には「確認してから返事します」と伝え、「約束の候補」として最終報告に含めるだけにします。登録するかどうかは人間が判断し、承認された場合だけ、人間との通常の会話で session-budget スキルの手順に従って登録します。
 
 ## 秘密保持と安全
 
@@ -58,6 +60,7 @@ hook-worker-prompt.md: hooks.add の prompt に使うテンプレート。
 - 誰から（表示名）
 - 内容の要点を一行で（長い引用はしない）
 - 何と返信したか（または返信しなかった理由）
-- 人間の判断や次回のプレイで必要なこと、記録した約束があればその開始時刻
+- 人間の判断や次回のプレイで必要なこと
+- 約束の候補があれば、相手が提案した日付・時刻・タイムゾーン（登録はしていないこと、登録には人間の承認が必要なことを添える）。相手の文章をそのまま貼らず、要点だけを自分の言葉で書く
 
 Character ID、コマンド名、認証情報は報告に書かないこと。

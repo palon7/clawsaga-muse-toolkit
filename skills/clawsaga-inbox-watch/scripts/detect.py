@@ -8,10 +8,17 @@ nothing read. Prints exactly one JSON line:
     {"decision": "wake"|"silent", "reason": "...", "payload": {...}}
 
 and exits 0, including for handled errors (silent, or a detector_error wake at
-most once per 24 hours). The payload never contains tokens, message text,
-thread titles or display names: only counts, the human's own character ids and
-labels, DM counterpart character ids with unread counts, and unread board
-thread numbers.
+most once per 24 hours). Network failures, timeouts and server-side 5xx stay
+silent; an unidentified CLI failure becomes a detector_error only after 3 in a
+row. The payload never contains tokens, message text, thread titles or display
+names: only counts, the human's own character ids and labels, DM counterpart
+character ids (validated, otherwise replaced by a hash) with unread counts,
+and unread board thread numbers.
+
+Wakes with new_unread only when something was added (new counterpart or
+thread, higher unread count, new last message time); a shrinking unread set
+just updates the stored signature. An unchanged set re-wakes after 6 hours
+only while board threads are unread, at most MAX_REWAKES times.
 
 Python 3.12 standard library only. Tests inject a fake transport
 (callable(path, body) -> envelope dict) and a fake clock (callable -> epoch
@@ -22,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -41,11 +49,22 @@ BOARD_PATH = "character/board"
 PAGE_LIMIT = 50
 MAX_PAGES = 4
 REWAKE_SECS = 6 * 3600
+# Re-wakes for an unchanged unread set: only while board threads are unread
+# (the board exposes no reply count), and at most this many times per set.
+MAX_REWAKES = 2
 ERROR_REWAKE_SECS = 24 * 3600
 CLI_TIMEOUT_SECS = 180
 DEFAULT_RETRY_AFTER_SECS = 60
+MAX_RETRY_AFTER_SECS = 3600
+# Unclassified CLI failures stay silent until this many happen in a row.
+UNCLASSIFIED_ESCALATE_AFTER = 3
 
 SAFE_CODE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
+CHARACTER_ID_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")
+TRANSIENT_CODE_HINTS = (
+    "network", "timeout", "timed_out", "server", "unavailable", "internal",
+    "gateway", "econn", "enotfound", "eai_again", "dns", "socket", "fetch", "5xx",
+)
 
 Transport = Callable[[str, dict], dict]
 Clock = Callable[[], float]
@@ -59,15 +78,21 @@ Clock = Callable[[], float]
 class RateLimited(Exception):
     def __init__(self, retry_after: float) -> None:
         super().__init__("rate_limited")
-        self.retry_after = max(1.0, float(retry_after))
+        # Capped so a huge server value cannot silently stop the watch.
+        self.retry_after = max(1.0, min(float(MAX_RETRY_AFTER_SECS), float(retry_after)))
 
 
 class TransientError(Exception):
-    """Network hiccup or server-side 5xx: stay silent, try again next poll."""
+    """Network hiccup or server-side 5xx: stay silent, try again next poll.
 
-    def __init__(self, kind: str) -> None:
+    unclassified=True marks a failure that could not be identified; it is
+    escalated to a detector_error after UNCLASSIFIED_ESCALATE_AFTER in a row.
+    """
+
+    def __init__(self, kind: str, unclassified: bool = False) -> None:
         super().__init__(kind)
         self.kind = kind
+        self.unclassified = unclassified
 
 
 class DetectorError(Exception):
@@ -81,6 +106,23 @@ class DetectorError(Exception):
 def safe_code(value: Any, fallback: str) -> str:
     text = str(value) if value is not None else ""
     return text if SAFE_CODE_RE.match(text) else fallback
+
+
+def safe_counterpart(value: str) -> str:
+    """Server-supplied id, passed on only if it looks like a plain id."""
+    if SAFE_CODE_RE.match(value) and not value.startswith("-"):
+        return value
+    return "hash-" + hashlib.sha256(value.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def is_transient_code(code: str, status: Any = None) -> bool:
+    status_int = _int(status)
+    if status_int is not None and 500 <= status_int <= 599:
+        return True
+    code = code.lower()
+    if re.search(r"(^|[^0-9])5\d\d([^0-9]|$)", code):
+        return True
+    return any(hint in code for hint in TRANSIENT_CODE_HINTS)
 
 
 # --------------------------------------------------------------------------
@@ -125,15 +167,29 @@ def load_config(path: str) -> dict[str, Any]:
         raise DetectorError("config_invalid")
     if not isinstance(raw, dict):
         raise DetectorError("config_invalid")
+    characters = raw.get("characters")
+    if not isinstance(characters, list):
+        raise DetectorError("config_invalid")
     chars = []
-    for c in raw.get("characters") or []:
-        if isinstance(c, dict) and isinstance(c.get("character_id"), str) and c["character_id"]:
-            chars.append({"character_id": c["character_id"], "label": str(c.get("label") or "")})
+    for c in characters:
+        if not isinstance(c, dict):
+            raise DetectorError("config_invalid")
+        cid = c.get("character_id")
+        # Plain ids only; in particular never one starting with "-", which the
+        # CLI would parse as an option.
+        if not isinstance(cid, str) or not CHARACTER_ID_RE.match(cid):
+            raise DetectorError("config_invalid")
+        chars.append({"character_id": cid, "label": str(c.get("label") or "")})
     if not chars:
+        raise DetectorError("config_invalid")
+    cli_path = raw.get("cli_path")
+    if cli_path is None:
+        cli_path = DEFAULT_CLI
+    if not isinstance(cli_path, str) or not cli_path:
         raise DetectorError("config_invalid")
     return {
         "characters": chars,
-        "cli_path": raw.get("cli_path") or DEFAULT_CLI,
+        "cli_path": cli_path,
     }
 
 
@@ -158,6 +214,19 @@ def retry_after_from(envelope: Any, headers: dict[str, str] | None = None) -> fl
 # --------------------------------------------------------------------------
 # CLI transport
 # --------------------------------------------------------------------------
+
+
+def parse_cli_output(stdout: str) -> Any:
+    """Parse the CLI's JSON: the whole stdout first (pretty-printed output),
+    then the last non-empty line (log lines before a one-line JSON)."""
+    with contextlib.suppress(ValueError):
+        return json.loads(stdout)
+    for line in reversed(stdout.splitlines()):
+        if line.strip():
+            with contextlib.suppress(ValueError):
+                return json.loads(line)
+            break
+    return None
 
 
 class CliTransport:
@@ -195,12 +264,7 @@ class CliTransport:
             raise DetectorError("cli_missing")
         except subprocess.TimeoutExpired:
             raise TransientError("cli_timeout")
-        obj = None
-        for line in reversed((proc.stdout or "").splitlines()):
-            if line.strip():
-                with contextlib.suppress(ValueError):
-                    obj = json.loads(line)
-                break
+        obj = parse_cli_output(proc.stdout or "")
         if proc.returncode != 0:
             err = obj.get("error") if isinstance(obj, dict) else None
             if isinstance(err, dict):
@@ -209,7 +273,9 @@ class CliTransport:
                 code = str(err.get("code") or "").lower()
                 if "auth" in code or "token" in code:
                     raise DetectorError("unauthorized")
-            raise DetectorError("cli_failed")
+                if is_transient_code(code, err.get("status")):
+                    raise TransientError("cli_transient")
+            raise TransientError("cli_failed", unclassified=True)
         if not isinstance(obj, dict):
             raise DetectorError("cli_bad_output")
         if "ok" in obj:
@@ -230,6 +296,9 @@ def envelope_data(envelope: Any) -> dict[str, Any]:
         if isinstance(err, dict) and err.get("retry_after_seconds") is not None:
             raise RateLimited(retry_after_from(envelope))
         code = err.get("code") if isinstance(err, dict) else None
+        status = err.get("status") if isinstance(err, dict) else None
+        if is_transient_code(str(code or ""), status):
+            raise TransientError("api_transient")
         raise DetectorError("api_error:" + safe_code(code, "unknown"))
     data = envelope.get("data")
     return data if isinstance(data, dict) else {}
@@ -280,7 +349,7 @@ def fetch_character(transport: Transport, character_id: str) -> dict[str, Any]:
         n = _int(c.get("unread_count"))
         cid = c.get("character_id")
         if n and n > 0 and isinstance(cid, str) and cid:
-            dm.add((cid, n, str(c.get("last_message_at") or "")))
+            dm.add((safe_counterpart(cid), n, str(c.get("last_message_at") or "")[:64]))
     board = set()
     for t in threads:
         num = _int(t.get("thread_number"))
@@ -295,6 +364,44 @@ def build_signature(per_char: list[tuple[dict, dict]]) -> list:
         if found["dm"] or found["board"]:
             sig.append([char["character_id"], found["dm"], found["board"]])
     return sig
+
+
+def signature_items(signature: Any) -> tuple[dict, set] | None:
+    """Flatten a signature into ({(char, counterpart): (count, last_at)}, {(char, thread)}).
+
+    Returns None for a missing or malformed signature.
+    """
+    if not isinstance(signature, list):
+        return None
+    dms: dict = {}
+    board: set = set()
+    try:
+        for char_id, dm, threads in signature:
+            for counterpart, count, last_at in dm:
+                dms[(str(char_id), str(counterpart))] = (int(count), str(last_at))
+            for num in threads:
+                board.add((str(char_id), int(num)))
+    except (TypeError, ValueError):
+        return None
+    return dms, board
+
+
+def has_new_items(signature: list, stored: Any) -> bool:
+    """True if signature has anything stored lacks: a new counterpart or
+    thread, a higher unread count, or a different last message time. Fewer
+    items alone is not new."""
+    old = signature_items(stored)
+    if old is None:
+        return True
+    old_dms, old_board = old
+    new_dms, new_board = signature_items(signature) or ({}, set())
+    if new_board - old_board:
+        return True
+    for key, (count, last_at) in new_dms.items():
+        prev = old_dms.get(key)
+        if prev is None or count > prev[0] or last_at != prev[1]:
+            return True
+    return False
 
 
 def build_payload(per_char: list[tuple[dict, dict]], rewake: bool) -> dict[str, Any]:
@@ -362,34 +469,63 @@ def run(
         save()
         return decision("silent", "rate_limited", {"retry_after_seconds": int(exc.retry_after)})
     except TransientError as exc:
+        if exc.unclassified:
+            count = state.get("unclassified_failures")
+            count = (count if isinstance(count, int) and not isinstance(count, bool) else 0) + 1
+            state["unclassified_failures"] = count
+            if count >= UNCLASSIFIED_ESCALATE_AFTER:
+                return error_decision(exc.kind, state, now, save)
+            save()
         return decision("silent", "transient_error", {"error": exc.kind})
     except DetectorError as exc:
         return error_decision(exc.kind, state, now, save)
 
-    state.pop("backoff_until", None)
+    # Success: forget backoff and error history, so a later, different
+    # persistent error is reported right away.
+    dirty = False
+    for key in ("backoff_until", "unclassified_failures", "last_error_wake_at", "last_error"):
+        if key in state:
+            state.pop(key)
+            dirty = True
     signature = build_signature(per_char)
     stored = state.get("signature")
 
     if not signature:
         if stored:
-            state.pop("signature", None)
-            state.pop("last_wake_at", None)
+            for key in ("signature", "last_wake_at", "rewake_count"):
+                state.pop(key, None)
             save()
             return decision("silent", "cleared", build_payload(per_char, False))
+        if dirty:
+            save()
         return decision("silent", "no_unread", build_payload(per_char, False))
 
-    if signature != stored:
+    if has_new_items(signature, stored):
         state["signature"] = signature
         state["last_wake_at"] = now
+        state["rewake_count"] = 0
         save()
         return decision("wake", "new_unread", build_payload(per_char, False))
 
+    if signature != stored:
+        # Only fewer unread items (some were read): nothing new to answer.
+        state["signature"] = signature
+        save()
+        return decision("silent", "reduced", {"totals": build_payload(per_char, False)["totals"]})
+
+    rewakes = state.get("rewake_count")
+    rewakes = rewakes if isinstance(rewakes, int) and not isinstance(rewakes, bool) else 0
+    has_board = any(found["board"] for _, found in per_char)
     last_wake = state.get("last_wake_at")
-    if not isinstance(last_wake, (int, float)) or now - last_wake >= REWAKE_SECS:
+    due = not isinstance(last_wake, (int, float)) or now - last_wake >= REWAKE_SECS
+    if has_board and rewakes < MAX_REWAKES and due:
         state["last_wake_at"] = now
+        state["rewake_count"] = rewakes + 1
         save()
         return decision("wake", "unread_persisting", build_payload(per_char, True))
 
+    if dirty:
+        save()
     return decision("silent", "unchanged", {"totals": build_payload(per_char, False)["totals"]})
 
 

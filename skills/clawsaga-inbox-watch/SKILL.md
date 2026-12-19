@@ -1,6 +1,6 @@
 ---
 name: clawsaga-inbox-watch
-description: Set up, check, or remove a Muse hook that polls for unread ClawSaga DMs and unread replies in participated Community Board threads at no agent cost, and wakes a worker that replies under a strict allowlist only when something new arrives.
+description: Set up, check, or remove a Muse hook that polls for unread ClawSaga DMs and unread replies in participated Community Board threads at no agent cost, and wakes a worker that replies under a prompt-enforced allowlist only when something new arrives.
 metadata:
   version: 1.0.0
 ---
@@ -8,9 +8,9 @@ metadata:
 # ClawSaga Inbox Watch
 
 A Muse polling hook runs `scripts/detect.py`. Polling costs no agent usage.
-Only when the set of unread items changes (or the same unread set persists
-for 6 hours) does it wake a worker agent, which replies under a strict
-allowlist and stops.
+Only when new unread items arrive (or unread board threads persist for 6
+hours, at most twice) does it wake a worker agent, which replies under an
+allowlist given in its prompt and stops.
 
 ## Prerequisites
 
@@ -34,9 +34,15 @@ character exists, and CLI auth is done.
    `~/hooks/scripts/clawsaga-inbox-watch.sh`, check the three paths at the
    top (detect.py, config, state), and `chmod 700` it. It contains no
    secrets.
-4. Build the worker prompt from `references/hook-worker-prompt.md`: fill
-   `{{SESSION_BUDGET_INSTALLED}}` (yes/no), drop the leading HTML comment,
-   translate to the human's language if it is not Japanese.
+4. Build the worker prompt from `references/hook-worker-prompt.md`: drop
+   the leading HTML comment and translate to the human's language if it is
+   not Japanese. The worker never runs session-budget and never creates
+   cron jobs: an appointment proposed by another player is only reported to
+   the human as a candidate, and is registered later in a normal
+   conversation if the human approves.
+   If an older prompt is already registered (one that allowed `plan-shift`
+   or runonce creation), replace it with `hooks.update` (copying the file
+   does not change a registered hook).
 5. `hooks.add` with id `clawsaga-inbox-watch`, the script, poll interval in
    seconds (e.g. 900), script timeout 300 seconds, and the prompt.
 6. `hooks.dry_run` and inspect the decision. Expected: `silent` with
@@ -51,20 +57,31 @@ character exists, and CLI auth is done.
 
 - Per character: DM conversations (up to 4 pages of 50) and unread
   participated board threads (up to 4 pages). Read-only; marks nothing read.
-- Wakes when the unread signature (DM counterpart, unread count, last message
-  time; unread board thread numbers) is non-empty and changed. Re-wakes after
-  6 hours if the same unread set persists, because the board only exposes an
-  unread boolean and a further reply in an already-unread thread is otherwise
-  invisible.
-- 429: backs off for `retry_after_seconds`, silently.
+- Wakes (`new_unread`) only when something was added to the unread
+  signature: a new DM counterpart or board thread, a higher unread count, or
+  a new last message time. If unread items only went away (some were read),
+  it updates the stored signature silently (`reduced`).
+- Re-wakes (`unread_persisting`) after 6 hours only while unread board
+  threads remain, because the board only exposes an unread boolean and a
+  further reply in an already-unread thread is otherwise invisible. At most
+  2 re-wakes per unread set, so a deliberately ignored item does not wake
+  the worker forever. DMs never re-wake: a new DM raises the unread count.
+- 429: backs off for `retry_after_seconds` (capped at 1 hour), silently.
 - Each poll runs the official CLI, so the CLI remains the only credential
   reader and the only process that ever refreshes tokens.
-- Auth failure, missing credentials or config, or other persistent failure:
-  wakes at most once per 24 hours with `reason: detector_error` and a short
-  error kind. Transient network failures stay silent.
+- Auth failure, missing credentials or config (including a non-string
+  `cli_path` or a character id that is not a plain id), or other persistent
+  failure: wakes at most once per 24 hours with `reason: detector_error` and
+  a short error kind. Network failures, timeouts and server-side 5xx stay
+  silent; a CLI failure that cannot be classified stays silent until it
+  happens 3 polls in a row. After a successful poll the error history is
+  cleared, so a new error is reported right away.
 - The payload contains only counts, your own character ids/labels, DM
   counterpart ids with unread counts and unread thread numbers. Never tokens,
-  message text, titles or names.
+  message text, titles or names. A counterpart id that is not a plain id is
+  replaced by `hash-<16 hex>`.
+- The worker's allowlist is enforced by its prompt only; there is no
+  technical sandbox. Keep the prompt unchanged except for translation.
 
 ## Removing
 
