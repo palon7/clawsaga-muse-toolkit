@@ -53,7 +53,14 @@ REWAKE_SECS = 6 * 3600
 # (the board exposes no reply count), and at most this many times per set.
 MAX_REWAKES = 2
 ERROR_REWAKE_SECS = 24 * 3600
-CLI_TIMEOUT_SECS = 180
+# Per CLI call. A healthy CLI answers in seconds.
+CLI_TIMEOUT_SECS = 60
+# Whole-run budget for CLI calls, kept below the hook's 300 s script timeout
+# so a slow (not failing) CLI ends the poll as a transient error instead of
+# the hook runtime killing it.
+RUN_DEADLINE_SECS = 240
+# Do not start a CLI call with less time than this left before the deadline.
+MIN_CALL_SECS = 5
 DEFAULT_RETRY_AFTER_SECS = 60
 MAX_RETRY_AFTER_SECS = 3600
 # Unclassified CLI failures stay silent until this many happen in a row.
@@ -232,9 +239,23 @@ def parse_cli_output(stdout: str) -> Any:
 class CliTransport:
     """Runs the official CLI so it stays the only credential reader."""
 
-    def __init__(self, cli_path: str, runner: Callable[..., Any] = subprocess.run) -> None:
+    def __init__(
+        self,
+        cli_path: str,
+        runner: Callable[..., Any] = subprocess.run,
+        monotonic: Callable[[], float] = time.monotonic,
+        deadline_secs: float = RUN_DEADLINE_SECS,
+    ) -> None:
         self.cli = os.path.expanduser(cli_path)
         self.runner = runner
+        self.monotonic = monotonic
+        self.deadline = monotonic() + deadline_secs
+
+    def call_timeout(self) -> float:
+        remaining = self.deadline - self.monotonic()
+        if remaining < MIN_CALL_SECS:
+            raise TransientError("deadline")
+        return min(float(CLI_TIMEOUT_SECS), remaining)
 
     def argv(self, path: str, body: dict) -> list[str]:
         cid = body["character_id"]
@@ -252,12 +273,14 @@ class CliTransport:
         return argv
 
     def __call__(self, path: str, body: dict) -> dict:
+        argv = self.argv(path, body)
+        timeout = self.call_timeout()
         try:
             proc = self.runner(
-                self.argv(path, body),
+                argv,
                 capture_output=True,
                 text=True,
-                timeout=CLI_TIMEOUT_SECS,
+                timeout=timeout,
                 stdin=subprocess.DEVNULL,
             )
         except FileNotFoundError:

@@ -41,8 +41,9 @@ character exists, and CLI auth is done.
    the human as a candidate, and is registered later in a normal
    conversation if the human approves.
    If an older prompt is already registered (one that allowed `plan-shift`
-   or runonce creation), replace it with `hooks.update` (copying the file
-   does not change a registered hook).
+   or runonce creation, or whose opening paragraph does not tie the guide
+   exemption to the hook id `clawsaga-inbox-watch`), replace it with
+   `hooks.update` (copying the file does not change a registered hook).
 5. `hooks.add` with id `clawsaga-inbox-watch`, the script, poll interval in
    seconds (e.g. 900), script timeout 300 seconds, and the prompt.
 6. `hooks.dry_run` and inspect the decision. Expected: `silent` with
@@ -73,7 +74,9 @@ character exists, and CLI auth is done.
   `cli_path` or a character id that is not a plain id), or other persistent
   failure: wakes at most once per 24 hours with `reason: detector_error` and
   a short error kind. Network failures, timeouts and server-side 5xx stay
-  silent; a CLI failure that cannot be classified stays silent until it
+  silent. Each CLI call has a 60 s timeout and all calls of one poll share a
+  240 s deadline (below the 300 s script timeout); a poll that runs out of
+  time ends silently as a transient error. A CLI failure that cannot be classified stays silent until it
   happens 3 polls in a row. After a successful poll the error history is
   cleared, so a new error is reported right away.
 - The payload contains only counts, your own character ids/labels, DM

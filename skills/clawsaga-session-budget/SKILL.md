@@ -46,7 +46,10 @@ not play**, whatever the reason. The ledger lives at
 - `cancel-shift --allocation ID`
 - `claim --kind daily|shifted|appointment|extra [--allocation ID] [--minutes N]`
 - `status --session ID` - elapsed, remaining, phase `play` / `wind_down` (last 10 min) / `over`
-- `finish --session ID [--note TEXT]`
+- `finish --session ID [--note TEXT]` - `actual_minutes` (counted toward the
+  budget) is the elapsed time capped at allowed + 30 minutes; `wall_minutes`
+  is the real elapsed time. `late_finish: true` means the finish came after
+  that point (mention it in the report).
 - `today` - played (non-extra), extra, remaining daily/cap, today's allocations and sessions
 
 `plan-shift` rejection reasons: `date_in_past`, `start_in_past`,

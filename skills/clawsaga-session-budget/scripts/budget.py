@@ -38,6 +38,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DEFAULT_STATE = "~/.config/clawsaga-muse-toolkit/ledger.json"
 STATE_ENV = "CLAWSAGA_TOOLKIT_STATE"
+# --now (a clock override) is accepted only when this is set to "1". It is a
+# test hook, hidden from --help, so a rejected agent is not tempted to re-claim
+# with a back-dated start time.
+TESTING_ENV = "CLAWSAGA_TOOLKIT_TESTING"
 
 EXIT_OK = 0
 EXIT_USAGE = 2
@@ -756,9 +760,19 @@ def cmd_finish(args: argparse.Namespace, holder: dict[str, Any]) -> dict[str, An
         raise UsageError("session not found", "no_session")
     if s.get("ended_at"):
         raise Rejected("already_finished", "session is already finished", session_id=s["id"])
-    actual = math.ceil(max(0.0, (now - parse_iso(s["started_at"])).total_seconds() / 60.0))
+    wall = math.ceil(max(0.0, (now - parse_iso(s["started_at"])).total_seconds() / 60.0))
+    # Running a little past the planned end (waiting for the last activity)
+    # is legitimate and is counted. Past the stale point no worker can still
+    # be alive, so the budget counts at most allowed + margin; the real
+    # elapsed time is kept as wall_minutes.
+    limit = int(s["allowed_minutes"]) + STALE_MARGIN_MINUTES
+    actual = min(wall, limit)
+    late = wall > limit
     s["ended_at"] = iso(now)
     s["actual_minutes"] = actual
+    s["wall_minutes"] = wall
+    if late:
+        s["late_finish"] = True
     if args.note:
         s["note"] = args.note
     if s.get("allocation_id"):
@@ -771,6 +785,8 @@ def cmd_finish(args: argparse.Namespace, holder: dict[str, Any]) -> dict[str, An
         "command": "finish",
         "session_id": s["id"],
         "actual_minutes": actual,
+        "wall_minutes": wall,
+        "late_finish": late,
         "allowed_minutes": s["allowed_minutes"],
         "today": day_totals(ledger, parse_date(s["date"]), now),
     }
@@ -806,7 +822,7 @@ def cmd_today(args: argparse.Namespace, holder: dict[str, Any]) -> dict[str, Any
 def build_parser() -> JsonArgumentParser:
     common = JsonArgumentParser(add_help=False)
     common.add_argument("--state", default=argparse.SUPPRESS, help="ledger path")
-    common.add_argument("--now", default=argparse.SUPPRESS, help="ISO 8601 time override (tests)")
+    common.add_argument("--now", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
 
     p = JsonArgumentParser(prog="budget.py", description="ClawSaga session budget ledger", parents=[common])
     sub = p.add_subparsers(dest="command", required=True)
@@ -861,6 +877,8 @@ def build_parser() -> JsonArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     try:
         args = build_parser().parse_args(argv)
+        if getattr(args, "now", None) is not None and os.environ.get(TESTING_ENV) != "1":
+            raise UsageError("--now is a test-only option", "now_not_allowed")
         path = resolve_state_path(getattr(args, "state", None))
         with locked_ledger(path) as holder:
             result = args.func(args, holder)

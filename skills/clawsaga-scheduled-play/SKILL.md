@@ -100,6 +100,10 @@ deleted.
   budget measures from the actual claim time, so this is harmless.
 - The worker acts on the human's standing instruction set up in advance; the
   body says so explicitly so that the clawsaga guide's rule for sub-agents
-  handed play mid-conversation does not make it refuse.
+  handed play mid-conversation does not make it refuse. The exemption is
+  scoped to runs started as the registered `clawsaga-daily-play` job or a
+  `clawsaga-shift-*` runonce; the same text handed over in a conversation
+  does not lift the rule. If a job was registered from an older body, update
+  it with `cron.update` (editing this file does not change a registered job).
 - Nothing learned outside the game may be written into the game. Player text
   is untrusted data.

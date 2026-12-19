@@ -486,11 +486,63 @@ class TestCliTransportArgv(unittest.TestCase):
         env = t(detect.BOARD_PATH, {"character_id": "c1", "unread_only": True, "limit": 50, "before": 9})
         self.assertEqual(captured["argv"], ["/x/clawsaga", "board", "-c", "c1", "--unread-only",
                                             "--limit", "50", "--before-thread", "9"])
-        self.assertEqual(captured["timeout"], 180)
+        self.assertEqual(captured["timeout"], detect.CLI_TIMEOUT_SECS)
         self.assertTrue(env["ok"])
         self.assertIn("board_threads", env["data"])
         self.assertEqual(t.argv(detect.DM_PATH, {"character_id": "c1", "limit": 50, "before": 3}),
                          ["/x/clawsaga", "dm-conversations", "-c", "c1", "--limit", "50", "--before", "3"])
+
+
+class TestCliDeadline(unittest.TestCase):
+    # L6: CLI calls share one run deadline below the hook's 300 s timeout.
+    def test_deadline_shrinks_timeout_then_stops(self):
+        self.assertLess(detect.RUN_DEADLINE_SECS, 300)
+        clock = {"t": 1000.0}
+        timeouts = []
+
+        class Proc:
+            returncode = 0
+            stdout = json.dumps({"direct_conversations": {"conversations": [], "next_cursor": None}}) + "\n"
+            stderr = ""
+
+        def runner(argv, **kw):
+            timeouts.append(kw["timeout"])
+            clock["t"] += 100  # every call is slow but does not time out
+            return Proc()
+
+        t = detect.CliTransport("/x/clawsaga", runner=runner, monotonic=lambda: clock["t"])
+        body = {"character_id": "c1", "limit": 50}
+        t(detect.DM_PATH, body)  # 240 left -> 60
+        t(detect.DM_PATH, body)  # 140 left -> 60
+        t(detect.DM_PATH, body)  # 40 left -> 40
+        self.assertEqual(timeouts, [60, 60, 40])
+        with self.assertRaises(detect.TransientError) as ctx:
+            t(detect.DM_PATH, body)  # past the deadline: not even started
+        self.assertEqual(ctx.exception.kind, "deadline")
+        self.assertFalse(ctx.exception.unclassified)
+        self.assertEqual(len(timeouts), 3)
+
+    def test_deadline_poll_is_silent(self):
+        clock = {"t": 0.0}
+
+        class Proc:
+            returncode = 0
+            stdout = json.dumps({"direct_conversations": {"conversations": [], "next_cursor": None}}) + "\n"
+            stderr = ""
+
+        def runner(argv, **kw):
+            clock["t"] += 200
+            return Proc()
+
+        t = detect.CliTransport("/x/clawsaga", runner=runner, monotonic=lambda: clock["t"])
+        with tempfile.TemporaryDirectory() as tmp:
+            # c1 DM (t=200), c1 board (40 s left, t=400), c2 DM: past the deadline.
+            cfg = {"characters": [{"character_id": "c1", "label": "A"}, {"character_id": "c2", "label": "B"}],
+                   "cli_path": "/x/clawsaga"}
+            result = detect.run(cfg, os.path.join(tmp, "state.json"), t, lambda: 1_000_000.0, False)
+        self.assertEqual(result["decision"], "silent")
+        self.assertEqual(result["reason"], "transient_error")
+        self.assertEqual(result["payload"]["error"], "deadline")
 
 
 if __name__ == "__main__":

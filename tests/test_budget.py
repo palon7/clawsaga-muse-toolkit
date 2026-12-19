@@ -6,6 +6,7 @@ import os
 import stat
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "skills", "clawsaga-session-budget", "scripts", "budget.py")
@@ -21,6 +22,10 @@ class BudgetTestCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.state = os.path.join(self.tmp.name, "cfg", "ledger.json")
+        # --now is accepted only in test mode (L10).
+        env = mock.patch.dict(os.environ, {budget.TESTING_ENV: "1"})
+        env.start()
+        self.addCleanup(env.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -431,6 +436,8 @@ class TestStatusFinish(BudgetTestCase):
                                  now="2026-12-15T21:03:30+09:00")
         self.assertEqual(code, 0)
         self.assertEqual(fin["actual_minutes"], 64)  # ceil
+        self.assertEqual(fin["wall_minutes"], 64)
+        self.assertFalse(fin["late_finish"])
         self.assertEqual(fin["today"]["played_minutes"], 64)
         self.assertEqual(fin["today"]["remaining_daily_minutes"], 0)
         self.assertEqual(fin["today"]["remaining_cap_minutes"], 26)
@@ -439,6 +446,44 @@ class TestStatusFinish(BudgetTestCase):
         _, st = self.run_cmd("status", "--session", sid, now="2026-12-15T21:10:00+09:00")
         self.assertTrue(st["finished"])
         self.assertEqual(st["phase"], "over")
+
+    # L1: a very late finish counts at most allowed + 30 minutes.
+    def test_late_finish_is_capped(self):
+        self.init()
+        _, out = self.run_cmd("claim", "--kind", "daily", now="2026-12-15T12:00:00+09:00")
+        sid = out["session_id"]
+        code, fin = self.run_cmd("finish", "--session", sid, now="2026-12-15T17:00:00+09:00")
+        self.assertEqual(code, 0, fin)
+        self.assertEqual(fin["wall_minutes"], 300)
+        self.assertEqual(fin["actual_minutes"], 90)  # 60 allowed + 30 margin
+        self.assertTrue(fin["late_finish"])
+        self.assertEqual(fin["today"]["played_minutes"], 90)
+        with open(self.state) as fh:
+            s = json.load(fh)["sessions"][0]
+        self.assertEqual((s["actual_minutes"], s["wall_minutes"], s["late_finish"]), (90, 300, True))
+
+    def test_finish_at_margin_is_not_late(self):
+        self.init()
+        _, out = self.run_cmd("claim", "--kind", "daily", now="2026-12-15T12:00:00+09:00")
+        _, fin = self.run_cmd("finish", "--session", out["session_id"], now="2026-12-15T13:30:00+09:00")
+        self.assertEqual((fin["actual_minutes"], fin["wall_minutes"], fin["late_finish"]), (90, 90, False))
+
+    # L10: --now is refused outside test mode and hidden from --help.
+    def test_now_refused_without_testing_env(self):
+        self.init()
+        with mock.patch.dict(os.environ):
+            os.environ.pop(budget.TESTING_ENV, None)
+            code, out = self.run_cmd("claim", "--kind", "daily", now="2026-12-15T12:00:00+09:00")
+            self.assertEqual((code, out["reason"]), (2, "now_not_allowed"))
+            code, out = self.run_cmd("today")  # without --now still works
+            self.assertEqual(code, 0, out)
+        with open(self.state) as fh:
+            self.assertEqual(json.load(fh)["sessions"], [])  # the refused claim wrote nothing
+        for sub in ([], ["claim"]):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), self.assertRaises(SystemExit):
+                budget.main(sub + ["--help"])
+            self.assertNotIn("--now", buf.getvalue())
 
     def test_env_state_override(self):
         path = os.path.join(self.tmp.name, "env", "ledger.json")
