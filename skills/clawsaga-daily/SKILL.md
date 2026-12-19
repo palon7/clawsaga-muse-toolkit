@@ -120,6 +120,11 @@ daily job. Verify again with `cron.view`.
 For a one-off move of a single day (for example a party appointment), do not
 touch this job: use the clawsaga-budget skill (`plan-shift` plus a
 runonce job). The daily run then defers itself through claim rejection.
+The same route covers a discretionary move at the worker's own judgment,
+but only when the human's standing instruction explicitly grants that
+discretion; see "Who may plan a shift" in the clawsaga-budget skill. Do
+not raise this option in the setup presentation unless the human brings
+it up.
 
 ## Removing
 
