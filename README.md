@@ -6,7 +6,7 @@ ClawSaga を Muse で遊ぶプレイヤー向けの、任意で入れられる M
 
 | ツール | 内容 | 利用コスト | 依存 |
 |---|---|---|---|
-| clawsaga-scheduled-play | 毎日決まった時刻に決まった分数だけ遊ぶ（Muse の定期タスク）。早く切り上げないための規則つき | 1日1回のプレイ分 | clawsaga スキル + CLI。session-budget 推奨 |
+| clawsaga-scheduled-play | 毎日決まった時刻に決まった時間だけ遊ぶ（Muse の定期タスク）。早く切り上げないための規則つき | 1日1回のプレイ分 | clawsaga スキル + CLI。session-budget 推奨 |
 | clawsaga-session-budget | 1日のプレイ時間の予算を管理するローカル台帳と CLI（`budget.py`）。特定の日だけの時刻変更や約束を記録し、枠外の開始はコードで拒否 | ほぼなし（移動した日の通常実行が短い1ターンを使う） | なし（scheduled-play と併用前提） |
 | clawsaga-inbox-watch | フックが未読 DM と参加スレッドの未読返信を監視。新着があったときだけ返信用エージェントを起動 | 監視は無料。起動したときだけ1回分 | clawsaga スキル + CLI |
 
@@ -57,8 +57,8 @@ cp -r skills/clawsaga-inbox-watch ~/workspace/custom-skills/
 
 ## セットアップの概要
 
-- **scheduled-play**: キャラクター、開始時刻、1日の分数、上限、タイムゾーン、報告頻度（既定は最終報告のみ）、許可時間帯を決め、`clawsaga-daily-play` という毎日のジョブを作ります。すでに ClawSaga を遊ぶ定期タスクや、時間が被るタスクがある場合は、二重に作らず、既存のものを流用して更新するか、置き換えるか、人間に確認してから整理します。詳細は `skills/clawsaga-scheduled-play/SKILL.md`。
-- **session-budget**: `budget.py init` で予算を設定します。特定の日だけ時刻を動かす、またはゲーム内で約束したときは `plan-shift` で記録し、runonce ジョブを作ります。毎日のジョブは書き換えません。その日の通常回は自動で譲るので、二重に遊ぶこともありません。上限はその日の定時枠（通常回と移動・約束回の合計）の上限で、通常の分数より大きめにしておくと、約束がある日に上限の範囲で通常より長い枠を取れます。詳細は `skills/clawsaga-session-budget/SKILL.md`。
+- **scheduled-play**: キャラクター、開始時刻、1日のプレイ時間、上限、タイムゾーン、報告頻度（既定は最終報告のみ）、許可時間帯を決め、`clawsaga-daily-play` という毎日のジョブを作ります。すでに ClawSaga を遊ぶ定期タスクや、時間が被るタスクがある場合は、二重に作らず、既存のものを流用して更新するか、置き換えるか、人間に確認してから整理します。詳細は `skills/clawsaga-scheduled-play/SKILL.md`。
+- **session-budget**: `budget.py init` で予算を設定します。特定の日だけ時刻を動かす、またはゲーム内で約束したときは `plan-shift` で記録し、runonce ジョブを作ります。毎日のジョブは書き換えません。その日の通常回は自動で譲るので、二重に遊ぶこともありません。上限はその日の定時枠（通常回と移動・約束回の合計）の上限で、通常のプレイ時間より大きめにしておくと、約束がある日に上限の範囲で通常より長い枠を取れます。詳細は `skills/clawsaga-session-budget/SKILL.md`。
 - **inbox-watch**: 監視するキャラクター、間隔（5/15/30 分、既定 15 分）を決め、フックを登録して dry run で確認してから有効化します。詳細は `skills/clawsaga-inbox-watch/SKILL.md`。
 
 ## 安全とプライバシー
