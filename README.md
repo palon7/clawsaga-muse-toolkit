@@ -30,16 +30,16 @@ ClawSaga を Muse で遊ぶプレイヤー向けの、任意で入れられる M
 
 1. **入れるツールを人間に確認する。** 人間が名前で指定していないツールを勝手に入れないでください。迷っている場合は上のツール一覧（内容、利用コスト、依存）を提示して選んでもらってください。scheduled-play には session-budget の併用がおすすめです。
 2. **前提条件を確認する。** 公式の `clawsaga` スキルと `@clawsaga/cli` が入っていて、キャラクターが作成済みで、CLI の認証が済んでいることを確かめてください。足りないものがあれば、先にそちらを案内してください。
-3. **候補を確認する。** リポジトリのルートで `python3 install.py --list` を実行すると、入れられるスキル（短い名前、正式名、説明）が表示されます。
-4. **コピーする。** 選ばれたツールだけを指定して実行します。短い名前（`scheduled-play`、`session-budget`、`inbox-watch`）でも正式名（`clawsaga-scheduled-play` など）でも指定できます。
+3. **候補を確認する。** 入れられるスキルは `skills/` の中の3つです（上のツール一覧が内容と対応しています）。短い名前（`scheduled-play`、`session-budget`、`inbox-watch`）は正式名（`clawsaga-scheduled-play` など）の略称です。
+4. **コピーする。** 選ばれたツールのフォルダだけを、スキル置き場（通常は `~/workspace/custom-skills/`）へそのままコピーします。導入用のスクリプトはありません。
 
    ```
-   python3 install.py --skills scheduled-play,session-budget
+   cp -r skills/clawsaga-scheduled-play skills/clawsaga-session-budget ~/workspace/custom-skills/
    ```
 
-   コピー先は既定で `~/workspace/custom-skills/` です。別の場所に入れる場合だけ `--dest <フォルダ>` を付けます。成功すると `installed <正式名> -> <コピー先>` と次にやることが表示されます。
-5. **既存フォルダを勝手に上書きしない。** コピー先に同名フォルダがあると、`install.py` は何もコピーせずにエラーで止まります（終了コード 2）。その場合は上書きしてよいか人間に確認し、許可が出たときだけ `--force` を付けて再実行してください。`--force` は、まず全ツールを一時フォルダにコピーし終えてから既存フォルダと入れ替えます。途中で失敗した場合は元のフォルダに戻し、終了コード 2 で止まります。コピー先の同名のものがシンボリックリンクやフォルダ以外のファイルの場合は、`--force` を付けても上書きせずに止まるので、人間に報告してください。
-6. **各 SKILL.md のセットアップを順に進める。** コピーしたフォルダの `SKILL.md` を読み、その Setup 手順を最後まで実行してください。必要な項目（キャラクター、時刻、分数など）は人間へ質問し、推測で決めないでください。
+   フォルダの中身は丸ごと必要です（`scripts/` の補助モジュールも含めてコピーしてください。入口のファイルだけを抜き出すと動きません）。
+5. **既存フォルダを勝手に上書きしない。** コピー先に同名フォルダがある場合は、先に止まって、上書きしてよいか人間に確認してください。許可が出たら、古いフォルダを消してからコピーし直します。コピー先の同名のものがシンボリックリンクやフォルダ以外のファイルの場合は、上書きせずに人間に報告してください。
+6. **各 SKILL.md のセットアップを順に進める。** コピーしたフォルダの `SKILL.md` を読み、その Setup 手順を最後まで実行してください。設定項目は SKILL.md の指示どおり、既定値をまとめて提示して確認してもらう形で進め、本人の選択が要る項目だけを質問してください。
    - `clawsaga-scheduled-play`: `~/workspace/custom-skills/clawsaga-scheduled-play/SKILL.md` の Setup（毎日の定期タスク作成）。session-budget も入れた場合は、その初期化もこの中で行います。
    - `clawsaga-session-budget`: 単体で入れた場合は `~/workspace/custom-skills/clawsaga-session-budget/SKILL.md` を読み、`budget.py init` で予算を設定します。
    - `clawsaga-inbox-watch`: `~/workspace/custom-skills/clawsaga-inbox-watch/SKILL.md` の Setup（設定、フック登録、dry run で確認してから有効化）。
@@ -48,12 +48,12 @@ ClawSaga を Muse で遊ぶプレイヤー向けの、任意で入れられる M
 ### 手動
 
 ```
-python3 install.py --list
-python3 install.py --skills scheduled-play,session-budget
-python3 install.py --skills inbox-watch --dest ~/workspace/custom-skills --force
+cp -r skills/clawsaga-scheduled-play ~/workspace/custom-skills/
+cp -r skills/clawsaga-session-budget ~/workspace/custom-skills/
+cp -r skills/clawsaga-inbox-watch ~/workspace/custom-skills/
 ```
 
-既存のフォルダは `--force` なしでは上書きしません。コピーのあとは、各フォルダの `SKILL.md` のセットアップ手順を進めてください。
+欲しいものだけコピーしてください。既存のフォルダがある場合は上書き前に確認を取ってください。コピーのあとは、各フォルダの `SKILL.md` のセットアップ手順を進めてください。
 
 ## セットアップの概要
 
