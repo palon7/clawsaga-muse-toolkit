@@ -67,16 +67,19 @@ rules that stop the worker from ending early.
        the usual minutes. With headroom in the cap, an appointment day can
        take a longer session, up to the cap, without changing any standing
        setting.
-   - timezone: default `@user.current` (no separate question).
+   - timezone: do not raise it in the first message at all. Use
+     `@user.current` silently. Only discuss it if the human brings it up
+     or their request implies another zone.
    - report cadence: **recommended default is final report only.** Say why
      when you present it: every mid-session report is an extra agent turn
      and message, so reporting only at the end consumes the least usage.
      More frequent reporting (for example on each wake) costs more usage
      per session. It is a recommendation, not a rule: if the human prefers
      progress reports during play, use the cadence they choose.
-   - allowed play window: default none. Mention it only as an optional
-     extra ("a same-day window such as 18:00-23:00 can be set if you
-     want"), not as a question that needs an answer.
+   - allowed play window: do not raise it in the first message at all.
+     Default is none (play can start whenever the job or an allocation
+     says). Set one only if the human asks for it or their request implies
+     restricted hours; it can also be added later at any time.
 2. Initialize the budget (if session-budget is installed):
    ```
    python3 $HOME/workspace/custom-skills/clawsaga-budget/scripts/budget.py init \
