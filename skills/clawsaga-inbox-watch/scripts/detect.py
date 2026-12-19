@@ -15,31 +15,24 @@ thread numbers.
 
 Python 3.12 standard library only. Tests inject a fake transport
 (callable(path, body) -> envelope dict) and a fake clock (callable -> epoch
-seconds) through run(); they never touch the network or real credentials.
+seconds) through run(); they never touch the network or credentials.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
-import http.client
 import json
 import os
 import re
-import socket
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from typing import Any, Callable
 
 DEFAULT_CONFIG = "~/.config/clawsaga-muse-toolkit/inbox.json"
 DEFAULT_STATE = "~/hooks/state/clawsaga-inbox-watch.json"
-DEFAULT_SERVER = "https://clawsaga.net"
-DEFAULT_CREDENTIALS = "~/.clawsaga/credentials.json"
 DEFAULT_CLI = "~/.local/bin/clawsaga"
 
 DM_PATH = "character/direct-messages/conversations"
@@ -49,14 +42,8 @@ PAGE_LIMIT = 50
 MAX_PAGES = 4
 REWAKE_SECS = 6 * 3600
 ERROR_REWAKE_SECS = 24 * 3600
-EXPIRY_MARGIN_SECS = 60
-HTTP_TIMEOUT_SECS = 30
-READ_ATTEMPTS = 3
 CLI_TIMEOUT_SECS = 180
 DEFAULT_RETRY_AFTER_SECS = 60
-# The default Python-urllib user agent is blocked by the server's CDN
-# (Cloudflare error 1010, verified live 2026-12-15); identify ourselves.
-USER_AGENT = "clawsaga-muse-toolkit/1.0"
 
 SAFE_CODE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
 
@@ -138,12 +125,6 @@ def load_config(path: str) -> dict[str, Any]:
         raise DetectorError("config_invalid")
     if not isinstance(raw, dict):
         raise DetectorError("config_invalid")
-    server = str(raw.get("server") or DEFAULT_SERVER).rstrip("/")
-    if not server.startswith("https://"):
-        raise DetectorError("config_invalid")
-    backend = raw.get("backend") or "api"
-    if backend not in ("api", "cli"):
-        raise DetectorError("config_invalid")
     chars = []
     for c in raw.get("characters") or []:
         if isinstance(c, dict) and isinstance(c.get("character_id"), str) and c["character_id"]:
@@ -151,69 +132,14 @@ def load_config(path: str) -> dict[str, Any]:
     if not chars:
         raise DetectorError("config_invalid")
     return {
-        "server": server,
-        "backend": backend,
         "characters": chars,
-        "credentials_path": raw.get("credentials_path") or DEFAULT_CREDENTIALS,
         "cli_path": raw.get("cli_path") or DEFAULT_CLI,
     }
 
 
 # --------------------------------------------------------------------------
-# HTTP (api backend)
+# Helpers
 # --------------------------------------------------------------------------
-
-
-def build_opener() -> urllib.request.OpenerDirector:
-    """Proxy-aware opener: Muse's egress proxy must be wired in explicitly."""
-    proxy = os.environ.get("https_proxy") or os.environ.get("HTTPS_PROXY")
-    handlers: list[urllib.request.BaseHandler] = []
-    if proxy:
-        handlers.append(urllib.request.ProxyHandler({"https": proxy, "http": proxy}))
-    return urllib.request.build_opener(*handlers)
-
-
-DISCONNECT_ERRORS = (
-    http.client.RemoteDisconnected,
-    http.client.IncompleteRead,
-    ConnectionError,
-    TimeoutError,
-    socket.timeout,
-)
-
-
-def http_post(
-    opener: urllib.request.OpenerDirector,
-    url: str,
-    data: bytes,
-    headers: dict[str, str],
-    attempts: int,
-) -> tuple[int, bytes, dict[str, str]]:
-    """POST and return (status, body, headers). Retries only on disconnects."""
-    headers = {"User-Agent": USER_AGENT, **headers, "Connection": "close"}
-    for attempt in range(attempts):
-        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-        try:
-            with opener.open(req, timeout=HTTP_TIMEOUT_SECS) as resp:
-                return resp.status, resp.read(), dict(resp.headers.items())
-        except urllib.error.HTTPError as exc:
-            try:
-                body = exc.read()
-            except Exception:
-                body = b""
-            return exc.code, body, dict(exc.headers.items()) if exc.headers else {}
-        except (urllib.error.URLError, *DISCONNECT_ERRORS):
-            pass
-        if attempt + 1 < attempts:
-            time.sleep(1 + attempt)
-    raise TransientError("network")
-
-
-def parse_json_bytes(raw: bytes) -> Any:
-    try:
-        return json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        return None
 
 
 def retry_after_from(envelope: Any, headers: dict[str, str] | None = None) -> float:
@@ -228,91 +154,9 @@ def retry_after_from(envelope: Any, headers: dict[str, str] | None = None) -> fl
     return float(DEFAULT_RETRY_AFTER_SECS)
 
 
-class Credentials:
-    """Read-only view of the CLI's credentials file.
-
-    The CLI is the sole owner of authentication: this detector never refreshes
-    a token and never writes the file. Refresh tokens rotate on use, and the
-    CLI does not take this detector's lock, so a detector-side refresh can
-    race the CLI and leave an invalidated refresh token stored (observed
-    live 2026-12-15). Instead, a poll that finds the access token expired or
-    about to expire is skipped silently; the next CLI run refreshes it. For
-    an all-day watch, use the cli backend, which lets the CLI refresh.
-    """
-
-    def __init__(self, path: str, origin: str, clock: Clock) -> None:
-        self.path = os.path.abspath(os.path.expanduser(path))
-        self.origin = origin
-        self.clock = clock
-
-    def token(self) -> str:
-        try:
-            with open(self.path, "r", encoding="utf-8") as fh:
-                data = json.load(fh)
-        except FileNotFoundError:
-            raise DetectorError("missing_credentials")
-        except (OSError, ValueError):
-            raise DetectorError("unreadable_credentials")
-        entry = data.get(self.origin) if isinstance(data, dict) else None
-        if not isinstance(entry, dict) or not entry.get("access_token"):
-            raise DetectorError("missing_credentials")
-        exp = entry.get("expires_at")
-        if not isinstance(exp, (int, float)) or exp / 1000.0 - self.clock() <= EXPIRY_MARGIN_SECS:
-            raise TransientError("token_expired")
-        return entry["access_token"]
-
-
-class ApiTransport:
-    def __init__(self, server: str, credentials: Credentials, opener: urllib.request.OpenerDirector) -> None:
-        self.server = server
-        self.credentials = credentials
-        self.opener = opener
-
-    def _post(self, path: str, body: dict, token: str) -> tuple[int, bytes, dict[str, str]]:
-        return http_post(
-            self.opener,
-            f"{self.server}/api/v1/{path}",
-            json.dumps(body).encode("utf-8"),
-            {
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Authorization": f"Bearer {token}",
-            },
-            attempts=READ_ATTEMPTS,
-        )
-
-    def __call__(self, path: str, body: dict) -> dict:
-        token = self.credentials.token()
-        status, raw, headers = self._post(path, body, token)
-        if status == 401:
-            # The CLI may have refreshed between our read and this call.
-            # Re-read once; retry only if the stored token actually changed.
-            # Never refresh ourselves (see Credentials).
-            try:
-                reread = self.credentials.token()
-            except TransientError:
-                raise DetectorError("unauthorized")
-            if reread == token:
-                raise DetectorError("unauthorized")
-            status, raw, headers = self._post(path, body, reread)
-            if status == 401:
-                raise DetectorError("unauthorized")
-        envelope = parse_json_bytes(raw)
-        if status == 429:
-            raise RateLimited(retry_after_from(envelope, headers))
-        if status >= 500:
-            raise TransientError("server_error")
-        if status == 403:
-            raise DetectorError("forbidden")
-        if not 200 <= status < 300:
-            raise DetectorError(f"http_{status}")
-        if not isinstance(envelope, dict):
-            raise TransientError("bad_response")
-        return envelope
-
 
 # --------------------------------------------------------------------------
-# CLI backend
+# CLI transport
 # --------------------------------------------------------------------------
 
 
@@ -549,12 +393,8 @@ def run(
     return decision("silent", "unchanged", {"totals": build_payload(per_char, False)["totals"]})
 
 
-def make_transport(config: dict[str, Any], clock: Clock) -> Transport:
-    if config["backend"] == "cli":
-        return CliTransport(config["cli_path"])
-    opener = build_opener()
-    creds = Credentials(config["credentials_path"], config["server"], clock)
-    return ApiTransport(config["server"], creds, opener)
+def make_transport(config: dict[str, Any]) -> Transport:
+    return CliTransport(config["cli_path"])
 
 
 def main(argv: list[str] | None = None, transport: Transport | None = None, clock: Clock = time.time) -> int:
@@ -572,7 +412,7 @@ def main(argv: list[str] | None = None, transport: Transport | None = None, cloc
             result = run(None, state_path, None, clock, args.dry_run, config_error=exc)
         else:
             if transport is None:
-                transport = make_transport(config, clock)
+                transport = make_transport(config)
             result = run(config, state_path, transport, clock, args.dry_run)
     except Exception as exc:  # never crash the hook with a traceback
         result = decision("silent", "internal_error", {"error": "internal_error", "type": type(exc).__name__})

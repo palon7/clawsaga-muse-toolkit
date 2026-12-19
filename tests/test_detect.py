@@ -73,7 +73,7 @@ def thread(num, unread=True):
             "unread": unread, "user_content": {"title": SECRET_TITLE, "author_name": "Someone"}}
 
 
-CONFIG = {"server": "https://clawsaga.net", "backend": "api",
+CONFIG = {
           "characters": [{"character_id": CHAR, "label": "main"}]}
 
 
@@ -259,55 +259,6 @@ class TestPayloadPrivacy(DetectTestCase):
             self.assertNotIn(secret, state_blob)
 
 
-class TestCredentials(unittest.TestCase):
-    """Read-only credentials: the detector never refreshes or writes."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.path = os.path.join(self.tmp.name, "credentials.json")
-        self.clock = FakeClock()
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def write(self, expires_in_secs):
-        data = {
-            "https://clawsaga.net": {
-                "access_token": "old-access", "refresh_token": "old-refresh", "expires_in": 3600,
-                "scope": "s", "expires_at": int((self.clock.t + expires_in_secs) * 1000),
-            },
-            "https://other.example": {"access_token": "keep-me"},
-        }
-        with open(self.path, "w") as fh:
-            json.dump(data, fh)
-
-    def test_fresh_token_returned(self):
-        self.write(3000)
-        creds = detect.Credentials(self.path, "https://clawsaga.net", self.clock)
-        self.assertEqual(creds.token(), "old-access")
-
-    def test_expired_token_skips_without_touching_file(self):
-        # Regression (2026-12-15): detector-side refresh raced the CLI and
-        # left an invalidated refresh token stored. Expired means skip the
-        # poll silently and leave the file byte-for-byte alone.
-        for expires_in in (30, -3600):
-            self.write(expires_in)
-            with open(self.path, "rb") as fh:
-                before = fh.read()
-            creds = detect.Credentials(self.path, "https://clawsaga.net", self.clock)
-            with self.assertRaises(detect.TransientError) as ctx:
-                creds.token()
-            self.assertEqual(ctx.exception.kind, "token_expired")
-            with open(self.path, "rb") as fh:
-                self.assertEqual(fh.read(), before)
-            self.assertFalse(os.path.exists(self.path + ".lock"))
-
-    def test_missing_credentials(self):
-        creds = detect.Credentials(self.path, "https://clawsaga.net", self.clock)
-        with self.assertRaises(detect.DetectorError) as ctx:
-            creds.token()
-        self.assertEqual(ctx.exception.kind, "missing_credentials")
-
 
 class TestCliTransport(unittest.TestCase):
     def test_argv_and_parse(self):
@@ -338,31 +289,3 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestUserAgent(unittest.TestCase):
-    def test_http_post_sends_user_agent(self):
-        # The server's CDN blocks the default Python-urllib user agent.
-        captured = {}
-
-        class FakeResponse:
-            status = 200
-            headers = {}
-
-            def read(self):
-                return b"{}"
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *exc):
-                return False
-
-        class FakeOpener:
-            def open(self, req, timeout=None):
-                captured.update({k.lower(): v for k, v in req.header_items()})
-                return FakeResponse()
-
-        status, raw, _ = detect.http_post(
-            FakeOpener(), "https://example.invalid/x", b"{}", {}, attempts=1
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(captured.get("user-agent"), detect.USER_AGENT)
