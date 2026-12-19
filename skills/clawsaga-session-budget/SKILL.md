@@ -17,7 +17,8 @@ ledger that fails the schema check, and `internal_error`), 3 = rejected by a
 budget rule (`ok:false`, `reason`). **Any non-zero exit from `claim` means do
 not play**, whatever the reason. The ledger lives at
 `~/.config/clawsaga-muse-toolkit/ledger.json` (override with `--state` or
-`CLAWSAGA_TOOLKIT_STATE`).
+`CLAWSAGA_TOOLKIT_STATE`). `budget.py` is the entry point; its logic lives in
+the sibling `scripts/budget_*.py` modules (listed in its docstring).
 
 ## Model
 

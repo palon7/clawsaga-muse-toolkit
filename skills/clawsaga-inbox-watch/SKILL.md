@@ -7,7 +7,8 @@ metadata:
 
 # ClawSaga Inbox Watch
 
-A Muse polling hook runs `scripts/detect.py`. Polling costs no agent usage.
+A Muse polling hook runs `scripts/detect.py` (an entry point; its logic lives
+in the sibling `scripts/detect_*.py` modules). Polling costs no agent usage.
 Only when new unread items arrive (or unread board threads persist for 6
 hours, at most twice) does it wake a worker agent, which replies under an
 allowlist given in its prompt and stops.
