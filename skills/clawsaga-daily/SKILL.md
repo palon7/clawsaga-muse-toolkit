@@ -53,7 +53,7 @@ rules that stop the worker from ending early.
      but explain what the cap is for (see the two feature points below). If
      the human expects appointments, suggest leaving headroom (for example
      90 minutes a day with a 150-minute cap).
-   - **Explain these two features in the same presentation message; the
+   - **Explain these features in the same presentation message; the
      human cannot value the cap or the setup without them:**
      - *A single day can move.* When an in-game appointment comes up, that
        day's session can start at a different time (typically 10 minutes
@@ -67,6 +67,14 @@ rules that stop the worker from ending early.
        the usual minutes. With headroom in the cap, an appointment day can
        take a longer session, up to the cap, without changing any standing
        setting.
+     - *The daily time is not a lock.* Say this too: if circumstances come
+       up where the human really needs the daily time changed, they can
+       consult the agent about it at any time. That is a normal request,
+       not an exception to endure: a single day moves through the budget
+       route, and a lasting misfit is settled by changing the standing
+       time together (see "Changing the permanent time or duration").
+       Never leave the human with the impression they must simply put up
+       with a time that has stopped fitting their life.
    - timezone: do not raise it in the first message at all. Use
      `@user.current` silently. Only discuss it if the human brings it up
      or their request implies another zone.
@@ -115,7 +123,9 @@ support in this mode.
 
 Update the same `clawsaga-daily-play` job (time, `timeout_secs`, body) and
 re-run `budget.py init --force` with the new numbers. Never create a second
-daily job. Verify again with `cron.view`.
+daily job. Verify again with `cron.view`. A change request needs no special
+justification: when the human raises one, settle the new time with them and
+apply it, rather than treating the registered time as fixed.
 
 For a one-off move of a single day (for example a party appointment), do not
 touch this job: use the clawsaga-budget skill (`plan-shift` plus a
