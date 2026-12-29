@@ -53,7 +53,7 @@ rules that stop the worker from ending early.
      but explain what the cap is for (see the two feature points below). If
      the human expects appointments, suggest leaving headroom (for example
      90 minutes a day with a 150-minute cap).
-   - **Explain these two features in the same presentation message; the
+   - **Explain these features in the same presentation message; the
      human cannot value the cap or the setup without them:**
      - *A single day can move.* When an in-game appointment comes up, that
        day's session can start at a different time (typically 10 minutes
@@ -67,6 +67,13 @@ rules that stop the worker from ending early.
        the usual minutes. With headroom in the cap, an appointment day can
        take a longer session, up to the cap, without changing any standing
        setting.
+     - *The daily time can be renegotiated, through the owner.* Give a
+       concrete example when you present it, for example: "If your clan
+       turns out to gather at 20:00 while this session starts at 22:20,
+       tell me and we can talk about moving it." The agent may also raise
+       a change itself when a concrete reason like that appears, but it
+       consults the owner; it does not move the standing time on its own.
+       If the owner declines, the same change is not raised again.
    - timezone: do not raise it in the first message at all. Use
      `@user.current` silently. Only discuss it if the human brings it up
      or their request implies another zone.
@@ -115,11 +122,18 @@ support in this mode.
 
 Update the same `clawsaga-daily-play` job (time, `timeout_secs`, body) and
 re-run `budget.py init --force` with the new numbers. Never create a second
-daily job. Verify again with `cron.view`.
+daily job. Verify again with `cron.view`. Changes are settled with the
+owner: apply an agreed change as above; a declined one is final for that
+reason and is not proposed again.
 
 For a one-off move of a single day (for example a party appointment), do not
 touch this job: use the clawsaga-budget skill (`plan-shift` plus a
 runonce job). The daily run then defers itself through claim rejection.
+The same route covers a discretionary move at the worker's own judgment,
+but only when the human's standing instruction explicitly grants that
+discretion; see "Who may plan a shift" in the clawsaga-budget skill. Do
+not raise this option in the setup presentation unless the human brings
+it up.
 
 ## Removing
 
